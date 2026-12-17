@@ -521,3 +521,27 @@ export async function getVendorServicesByCategoryWithoutLocation(categoryId, opt
     totalPages: Math.ceil(total / limit),
   };
 }
+
+/**
+ * Fetch active VendorService records selected by a vendor via createVendorService
+ * @param {ObjectId|string} userId
+ * @param {Object|null} vendorUser
+ * @returns {Promise<Array>}
+ */
+export async function getSelectedServicesForVendor(userId, vendorUser = null) {
+  const orConditions = [];
+  if (vendorUser && vendorUser._id) {
+    orConditions.push({ vendorId: vendorUser._id });
+  }
+  if (userId) {
+    orConditions.push(vendorUser && vendorUser._id ? { createdBy: userId, vendorId: null } : { createdBy: userId });
+  }
+  if (!orConditions.length) {
+    return [];
+  }
+  const filter = {
+    ...(orConditions.length === 1 ? orConditions[0] : { $or: orConditions }),
+    isDeleted: { $ne: true },
+  };
+  return VendorService.find(filter).populate('serviceId').populate('categoryId');
+}

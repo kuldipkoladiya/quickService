@@ -9,6 +9,7 @@ import {
   emailService,
   countryCodeService,
   vendorUserService,
+  vendorServiceService,
   addressService,
   notificationService,
 } from 'services';
@@ -179,6 +180,12 @@ export const register = catchAsync(async (req, res) => {
     },
   });
 });
+const getVendorAuthExtras = async (userId) => {
+  const vendorUser = await vendorUserService.getOne({ userId });
+  const vendorServices = await vendorServiceService.getSelectedServicesForVendor(userId, vendorUser);
+  return { vendorUser, vendorServices };
+};
+
 export const login = catchAsync(async (req, res) => {
   const { email, password, mobileNumber, countryCodeId, deviceToken, role } = req.body;
 
@@ -226,8 +233,9 @@ export const login = catchAsync(async (req, res) => {
   // If 2FA is not enabled or code is valid, proceed with login
   const tokens = await tokenService.generateAuthTokens(user);
   let vendorUser = null;
+  let vendorServices = null;
   if (user.role === EnumRoleOfUser.VENDOR) {
-    vendorUser = await vendorUserService.getOne({ userId: user._id });
+    ({ vendorUser, vendorServices } = await getVendorAuthExtras(user._id));
   }
 
   let finalUser = user;
@@ -238,6 +246,9 @@ export const login = catchAsync(async (req, res) => {
   const userJson = finalUser.toJSON ? finalUser.toJSON() : finalUser;
   if (vendorUser) {
     userJson.vendorUser = vendorUser;
+  }
+  if (vendorServices) {
+    userJson.vendorServices = vendorServices;
   }
   const addresses = await addressService.getAddressList({
     userId: user._id,
@@ -254,6 +265,7 @@ export const login = catchAsync(async (req, res) => {
       user: userJson,
       tokens,
       ...(vendorUser && { vendorUser }),
+      ...(vendorServices && { vendorServices }),
     },
   });
 });
@@ -376,17 +388,25 @@ export const verifyOtpVendor = catchAsync(async (req, res) => {
     updatedUser = await userService.addDeviceToken(user, req.body);
   }
 
-  const vendorUser = await vendorUserService.getOne({ userId: updatedUser._id });
+  const { vendorUser, vendorServices } = await getVendorAuthExtras(updatedUser._id);
 
   const userJson = updatedUser.toJSON();
   if (vendorUser) {
     userJson.vendorUser = vendorUser;
   }
+  userJson.vendorServices = vendorServices;
 
   // Dispatch welcome login push notification
   notificationService.notifyLoginSuccess(updatedUser).catch(() => {});
 
-  return res.status(httpStatus.OK).send({ results: { user: userJson, tokens, ...(vendorUser && { vendorUser }) } });
+  return res.status(httpStatus.OK).send({
+    results: {
+      user: userJson,
+      tokens,
+      ...(vendorUser && { vendorUser }),
+      vendorServices,
+    },
+  });
 });
 export const verifyOtp = catchAsync(async (req, res) => {
   const { body } = req;
